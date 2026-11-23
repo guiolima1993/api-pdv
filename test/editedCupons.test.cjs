@@ -41,7 +41,7 @@ const correcao = (overrides = {}) => ({
   ...overrides,
 });
 const key = (id, filial) => `${filial}:${id}`;
-let rows, cupons, sent, canceled, ranges, cursorWrites, locks;
+let rows, cupons, sent, canceled, ranges, cursorWrites, locks, reconciledAt, reconciledWrites;
 function seed(status = "skipped", last_error = SEM_CPF_MARKER, extra = {}) {
   rows.set(key(101, 10), {
     venda_id: 101, cod_filial: 10, status, last_error,
@@ -56,6 +56,8 @@ beforeEach((t) => {
   canceled = [];
   ranges = [];
   cursorWrites = [];
+  reconciledAt = "2026-11-03T03:00:00.000Z";
+  reconciledWrites = [];
   locks = 0;
   config.polgo.campanha.inicio = "2026-09-25";
   config.polgo.campanha.fim = "2026-11-30";
@@ -71,6 +73,8 @@ beforeEach((t) => {
   });
   t.mock.method(db, "getSyncCursor", async () => "2026-11-03T03:02:00.000Z");
   t.mock.method(db, "setSyncCursor", async (cursor) => { cursorWrites.push(cursor); });
+  t.mock.method(db, "getLastReconciledAt", async () => reconciledAt);
+  t.mock.method(db, "setLastReconciledAt", async (value) => { reconciledWrites.push(value); });
   t.mock.method(TabletCloudClient.prototype, "resolveFiliais", async () => ["10", "20"]);
   t.mock.method(TabletCloudClient.prototype, "getCnpjPorFilial", async () => new Map([["10", CNPJ], ["20", CNPJ]]));
   t.mock.method(TabletCloudClient.prototype, "getCupom", async (id, filial) => {
@@ -226,6 +230,17 @@ test("five-minute edit crossing midnight is searched and sent in the next cycle"
   assert.equal(toDateOnly(ranges[0].to), "2026-11-03");
   assert.deepEqual(cursorWrites, ["2026-11-03T03:06:00.000Z"]);
   assert.equal(locks, 1);
+});
+
+test("due reconciliation re-searches the recent window without moving the live cursor", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-11-03T03:06:00.000Z") });
+  seed();
+  reconciledAt = "2026-11-01T00:00:00.000Z";
+  assert.equal((await runSync()).sent, 0);
+  assert.equal(locks, 1);
+  assert.equal(toDateOnly(ranges.at(-1).from), "2026-10-31");
+  assert.deepEqual(cursorWrites, ["2026-11-03T03:06:00.000Z"]);
+  assert.deepEqual(reconciledWrites, ["2026-11-03T03:06:00.000Z"]);
 });
 
 test("historical Nov 2 replay leaves the live cursor untouched", async () => {

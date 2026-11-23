@@ -14,7 +14,7 @@ import {
 } from "../mappers/cupomToDocumentoFiscal";
 import { chunkDateRange } from "../utils/dateUtils";
 import { describeHttpError } from "../utils/errorUtils";
-import { getSyncCursor, getSyncedCupom, setSyncCursor, upsertSyncedCupom, withSyncLock } from "../db";
+import { getLastReconciledAt, getSyncCursor, getSyncedCupom, setLastReconciledAt, setSyncCursor, upsertSyncedCupom, withSyncLock } from "../db";
 import { TabletCloudCupom } from "../types/tabletCloud";
 
 // Processa a lista com no maximo `limit` itens em voo simultaneamente, mantendo a
@@ -295,6 +295,24 @@ export async function runSync(range?: SyncRange): Promise<SyncSummary> {
   return withSyncLock(() => runSyncUnlocked(range));
 }
 
+async function reconciliarSeVencida(summary: SyncSummary): Promise<void> {
+  const ultima = await getLastReconciledAt();
+  const intervaloMs = config.sync.reconcileIntervalMinutes * 60 * 1000;
+  if (ultima && Date.now() - new Date(ultima).getTime() < intervaloMs) return;
+
+  const agora = new Date();
+  const from = new Date(agora.getTime() - config.sync.reconcileDays * 24 * 60 * 60 * 1000);
+  logger.info({ from, to: agora }, "Reconciliacao: reprocessando os ultimos dias para pegar vendas tardias");
+  const r = await runSyncUnlocked({ from, to: agora });
+  summary.processed += r.processed;
+  summary.sent += r.sent;
+  summary.canceled += r.canceled;
+  summary.skipped += r.skipped;
+  summary.errors += r.errors;
+  summary.deferred += r.deferred;
+  await setLastReconciledAt(agora.toISOString());
+}
+
 async function runSyncUnlocked(range?: SyncRange): Promise<SyncSummary> {
   const summary: SyncSummary = { processed: 0, sent: 0, canceled: 0, skipped: 0, errors: 0, deferred: 0 };
   const breaker = new PolgoCircuitBreaker();
@@ -327,6 +345,7 @@ async function runSyncUnlocked(range?: SyncRange): Promise<SyncSummary> {
   }
 
   if (!range) await setSyncCursor(to.toISOString());
+  if (!range && config.sync.reconcileDays > 0) await reconciliarSeVencida(summary);
   // Resumo embutido no texto pelo mesmo motivo do log de inicio (painel da Hostinger).
   logger.info(
     summary,

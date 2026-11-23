@@ -75,6 +75,11 @@ export const config = {
     // Quantos minutos antes do cursor cada ciclo volta a buscar, pra pegar cupons editados
     // depois de impressos (ex: CPF incluido no PDV) quando a edicao passa da meia-noite.
     editLookbackMinutes: nonNegativeInt("SYNC_EDIT_LOOKBACK_MINUTES", 60),
+    // Reconciliacao: a TabletCloud so filtra por dia e o cursor nunca volta a um dia ja
+    // passado, entao venda que aparece na listagem depois que o cursor saiu do dia (ex:
+    // recebida a tarde) se perdia. A cada intervalo, reprocessa os ultimos N dias inteiros.
+    reconcileDays: optionalInt("SYNC_RECONCILE_DAYS", 3),
+    reconcileIntervalMinutes: optionalInt("SYNC_RECONCILE_INTERVAL_MINUTES", 60),
     runOnStartup: (process.env.SYNC_RUN_ON_STARTUP ?? "true") === "true",
     // Quantos cupons sao processados em paralelo por vez (mapeamento local + leitura/escrita
     // no MySQL). NAO controla a taxa de chamadas a Polgo - isso e' feito a parte pelo

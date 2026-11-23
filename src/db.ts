@@ -160,3 +160,17 @@ export async function setSyncCursor(isoDate: string): Promise<void> {
     [isoDate]
   );
 }
+
+export async function getLastReconciledAt(): Promise<string | undefined> {
+  const [rows] = await pool.query<mysql.RowDataPacket[]>(
+    "SELECT value FROM sync_state WHERE `key` = 'last_reconciled_at'"
+  );
+  return rows[0]?.value as string | undefined;
+}
+
+export async function setLastReconciledAt(isoDate: string): Promise<void> {
+  await pool.query(
+    "INSERT INTO sync_state (`key`, value) VALUES ('last_reconciled_at', ?) ON DUPLICATE KEY UPDATE value = VALUES(value)",
+    [isoDate]
+  );
+}
