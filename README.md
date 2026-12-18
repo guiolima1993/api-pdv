@@ -1,4 +1,4 @@
-# pdv-polgo-bridge
+01072871700# pdv-polgo-bridge
 
 Serviço intermediário entre o **TabletCloud** (PDV) e a **Polgo** (documentos
 fiscais para sorteios da Loteria Federal). Ele lê as vendas (cupons) do
@@ -64,7 +64,14 @@ Copie `.env.example` para `.env` e preencha:
   próximo ciclo que as buscar na TabletCloud. **Mantenha alinhado com a janela
   cadastrada na Polgo** — rejeições deles por "fora do prazo" viram `skipped`
   terminal.
-- `SYNC_CRON`: frequência de execução (padrão: a cada 10 minutos).
+- `SYNC_CRON`: frequência de execução (padrão: a cada 30 minutos).
+- `SYNC_MIN_INTERVAL_MINUTES` (padrão `30`): intervalo mínimo entre ciclos, mesmo
+  que um scheduler externo chame `/sync/trigger` com mais frequência. A TabletCloud
+  só filtra `cupom/get` por dia inteiro, então cada ciclo relê o dia todo de todas
+  as filiais; este limite evita sobrecarregar a API. `POST /sync/trigger?force=true`
+  ignora o limite. `0` desativa.
+- `SYNC_RECONCILE_HOUR` (padrão `3`): hora (America/Sao_Paulo) a partir da qual a
+  reconciliação dos últimos dias roda, no máximo uma vez por dia.
 - `SYNC_EDIT_LOOKBACK_MINUTES` (padrão `60`): quantos minutos antes do último
   ciclo cada sincronização volta a buscar. Como a TabletCloud só filtra por dia
   inteiro, isso inclui o dia anterior quando a sobreposição cruza a meia-noite.
@@ -163,6 +170,23 @@ seu prazo de propagação. Informe `venda_id`, `loja_id`, data e nota, com o
 comprovante, e compare `clientes[].cpf_cnpj`, `notas[].docCliente`, detalhe
 `GET cupom/get/{VendaId}/{CodFilial}` e dados fiscais. Não é seguro inferir
 CPF a partir de valor, horário ou cadastro de outro cliente.
+
+### Venda emitida no PDV mas ausente na API
+
+Se o cupom existe (NFC-e autorizada, cliente com o comprovante) mas a TabletCloud
+não o devolve em `cupom/get`, o bridge não tem como enviá-lo: ele só enxerga o que
+a API lista. Dois scripts somente-leitura ajudam a separar os casos:
+
+```bash
+# NFC-e "faltando" entre notas vizinhas de cada filial/série = venda que não chegou na API
+npx ts-node --transpile-only src/scripts/buracosNotas.ts --de=2026-11-20 --ate=2026-11-30 [--filial=36110]
+
+# Aptos na TabletCloud que não estão na Polgo (falha do nosso lado)
+npx ts-node --transpile-only src/scripts/conferirPolgoDia.ts --data=2026-11-27
+```
+
+Buracos de numeração também podem ser inutilização legítima; confirme com o
+comprovante/SEFAZ antes de tratar como venda perdida.
 
 ## Build e produção
 

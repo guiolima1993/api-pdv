@@ -1,7 +1,7 @@
 import axios from "axios";
 import { config } from "../config";
 import { logger } from "../logger";
-import { runSync, SyncRange, SyncSummary } from "../services/syncService";
+import { isWithinMinInterval, runSync, SyncRange, SyncSummary } from "../services/syncService";
 import { describeHttpError } from "../utils/errorUtils";
 
 // Guard compartilhado entre o cron interno (scheduler.ts) e o trigger HTTP
@@ -47,6 +47,10 @@ export async function runSyncSafely(): Promise<SyncSummary | null> {
   }
   running = true;
   try {
+    if (await isWithinMinInterval()) {
+      logger.info({ minMinutes: config.sync.minIntervalMinutes }, "Ciclo ignorado: ultimo ciclo e recente (SYNC_MIN_INTERVAL_MINUTES)");
+      return null;
+    }
     return await runGuarded();
   } catch (err) {
     logger.error({ err: describeHttpError(err) }, "Erro inesperado durante a sincronizacao");
@@ -59,12 +63,28 @@ export async function runSyncSafely(): Promise<SyncSummary | null> {
 // Dispara a sincronizacao sem aguardar o resultado (fire-and-forget), pra
 // endpoints HTTP que precisam responder rapido (ex.: cron-job.org com
 // timeout curto). Erros sao apenas logados, nunca propagados.
-export function triggerSyncInBackground(range?: SyncRange): { accepted: boolean } {
+// Sem range e sem `force`, respeita SYNC_MIN_INTERVAL_MINUTES (resposta `throttled`).
+export async function triggerSyncInBackground(
+  range?: SyncRange,
+  force = false
+): Promise<{ accepted: boolean; throttled?: boolean }> {
   if (running) {
     logger.warn("Sincronizacao anterior ainda em execucao, disparo em background ignorado");
     return { accepted: false };
   }
   running = true;
+  if (!range && !force) {
+    try {
+      if (await isWithinMinInterval()) {
+        running = false;
+        logger.info({ minMinutes: config.sync.minIntervalMinutes }, "Disparo ignorado: ultimo ciclo e recente (SYNC_MIN_INTERVAL_MINUTES)");
+        return { accepted: false, throttled: true };
+      }
+    } catch (err) {
+      running = false;
+      throw err;
+    }
+  }
   runGuarded(range)
     .catch((err) => {
       logger.error({ err: describeHttpError(err) }, "Erro inesperado durante a sincronizacao em background");

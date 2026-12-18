@@ -40,7 +40,7 @@ export const config = {
       .filter(Boolean),
     // Quantos lotes de filiais sao buscados em paralelo na TabletCloud (nao documentado
     // limite de rate-limit; usado pra nao estourar o tempo do ciclo de sync com muitas filiais).
-    concurrency: optionalInt("TABLETCLOUD_CONCURRENCY", 5),
+    concurrency: optionalInt("TABLETCLOUD_CONCURRENCY", 2),
   },
   polgo: {
     baseUrl: required("POLGO_BASE_URL", "https://testews.polgo.com.br/polgo"),
@@ -58,7 +58,7 @@ export const config = {
     },
   },
   sync: {
-    cron: process.env.SYNC_CRON || "*/10 * * * *",
+    cron: process.env.SYNC_CRON || "*/30 * * * *",
     // Desliga o node-cron interno quando um scheduler externo (ex: cron-job.org batendo
     // em /sync/trigger) ja cobre o mesmo agendamento - evita os dois dispararem juntos
     // e colidirem (um deles toma 409 "ja em execucao").
@@ -79,7 +79,14 @@ export const config = {
     // passado, entao venda que aparece na listagem depois que o cursor saiu do dia (ex:
     // recebida a tarde) se perdia. A cada intervalo, reprocessa os ultimos N dias inteiros.
     reconcileDays: optionalInt("SYNC_RECONCILE_DAYS", 3),
-    reconcileIntervalMinutes: optionalInt("SYNC_RECONCILE_INTERVAL_MINUTES", 60),
+    // Roda no maximo uma vez por dia, a partir desta hora (America/Sao_Paulo): a TabletCloud
+    // so filtra por dia e cada reconciliacao relê os ultimos dias inteiros de todas as filiais.
+    reconcileHour: nonNegativeInt("SYNC_RECONCILE_HOUR", 3),
+    // Intervalo minimo entre ciclos disparados por cron/scheduler externo. A TabletCloud so
+    // filtra por dia inteiro, entao cada ciclo relê o dia todo de todas as filiais; este
+    // limite protege a API mesmo que o scheduler externo seja configurado com frequencia alta.
+    // POST /sync/trigger?force=true ignora o limite. 0 desativa.
+    minIntervalMinutes: nonNegativeInt("SYNC_MIN_INTERVAL_MINUTES", 30),
     runOnStartup: (process.env.SYNC_RUN_ON_STARTUP ?? "true") === "true",
     // Quantos cupons sao processados em paralelo por vez (mapeamento local + leitura/escrita
     // no MySQL). NAO controla a taxa de chamadas a Polgo - isso e' feito a parte pelo

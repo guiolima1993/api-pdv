@@ -37,6 +37,7 @@ export interface TabletCloudNotaFiscal {
   docCliente?: string | null;
   cancelado?: boolean;
   nnf?: number;
+  nnf_serie?: number;
   doc_emitido?: boolean;
   status_sefaz?: string;
 }
@@ -52,6 +53,7 @@ export interface TabletCloudCupom {
   isestornado?: boolean;
   iscancelado?: boolean;
   dtmovimento: string;
+  dtrecebimento?: string;
   codVendedorExterno?: number;
   nomeVendedor?: string;
   itens?: TabletCloudItem[];

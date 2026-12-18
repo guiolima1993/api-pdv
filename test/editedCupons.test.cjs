@@ -233,14 +233,28 @@ test("five-minute edit crossing midnight is searched and sent in the next cycle"
 });
 
 test("due reconciliation re-searches the recent window without moving the live cursor", async (t) => {
-  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-11-03T03:06:00.000Z") });
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-11-03T12:00:00.000Z") });
   seed();
-  reconciledAt = "2026-11-01T00:00:00.000Z";
+  reconciledAt = "2026-11-02T12:00:00.000Z";
   assert.equal((await runSync()).sent, 0);
   assert.equal(locks, 1);
   assert.equal(toDateOnly(ranges.at(-1).from), "2026-10-31");
-  assert.deepEqual(cursorWrites, ["2026-11-03T03:06:00.000Z"]);
-  assert.deepEqual(reconciledWrites, ["2026-11-03T03:06:00.000Z"]);
+  assert.deepEqual(cursorWrites, ["2026-11-03T12:00:00.000Z"]);
+  assert.deepEqual(reconciledWrites, ["2026-11-03T12:00:00.000Z"]);
+});
+
+test("reconciliation runs at most once per day and only after the configured hour", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-11-03T12:00:00.000Z") });
+  seed();
+  reconciledAt = "2026-11-03T07:00:00.000Z";
+  await runSync();
+  assert.deepEqual(reconciledWrites, []);
+
+  t.mock.timers.reset();
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-11-03T04:00:00.000Z") });
+  reconciledAt = "2026-11-02T12:00:00.000Z";
+  await runSync();
+  assert.deepEqual(reconciledWrites, []);
 });
 
 test("historical Nov 2 replay leaves the live cursor untouched", async () => {

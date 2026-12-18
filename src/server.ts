@@ -62,7 +62,7 @@ export function createServer() {
     }
   });
 
-  app.post("/sync/trigger", (req, res) => {
+  app.post("/sync/trigger", async (req, res) => {
     if (!isAdmin(req, res)) return;
     const de = typeof req.query.de === "string" ? req.query.de : undefined;
     const ate = typeof req.query.ate === "string" ? req.query.ate : undefined;
@@ -84,8 +84,19 @@ export function createServer() {
     // Fire-and-forget: responde na hora pra caber em janelas curtas de
     // timeout de schedulers externos (ex.: cron-job.org, 30s no plano free).
     // O resultado da sincronizacao fica disponivel em GET /sync/status.
-    const { accepted } = triggerSyncInBackground(range);
-    if (!accepted) {
+    let result: { accepted: boolean; throttled?: boolean };
+    try {
+      result = await triggerSyncInBackground(range, req.query.force === "true");
+    } catch (err) {
+      logger.error({ err: describeHttpError(err) }, "Falha ao verificar intervalo minimo do sync");
+      res.status(503).json({ message: "Nao foi possivel iniciar a sincronizacao; tente novamente" });
+      return;
+    }
+    if (result.throttled) {
+      res.status(202).json({ message: "Ignorado: ultimo ciclo e recente (use ?force=true para forcar)" });
+      return;
+    }
+    if (!result.accepted) {
       res.status(409).json({ message: "Sincronizacao ja em execucao" });
       return;
     }

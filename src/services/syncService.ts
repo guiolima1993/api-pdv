@@ -12,7 +12,7 @@ import {
   getCpfConsumidor,
   UnidentifiedConsumerError,
 } from "../mappers/cupomToDocumentoFiscal";
-import { chunkDateRange } from "../utils/dateUtils";
+import { chunkDateRange, parseDateOnly, toDateOnly } from "../utils/dateUtils";
 import { describeHttpError } from "../utils/errorUtils";
 import { getLastReconciledAt, getSyncCursor, getSyncedCupom, setLastReconciledAt, setSyncCursor, upsertSyncedCupom, withSyncLock } from "../db";
 import { TabletCloudCupom } from "../types/tabletCloud";
@@ -285,6 +285,14 @@ export interface SyncRange {
   to: Date;
 }
 
+// True quando o ultimo ciclo terminou ha menos de SYNC_MIN_INTERVAL_MINUTES.
+export async function isWithinMinInterval(): Promise<boolean> {
+  const minMs = config.sync.minIntervalMinutes * 60 * 1000;
+  if (minMs <= 0) return false;
+  const cursor = await getSyncCursor();
+  return !!cursor && Date.now() - new Date(cursor).getTime() < minMs;
+}
+
 export async function runSync(range?: SyncRange): Promise<SyncSummary> {
   if (range && (
     !Number.isFinite(range.from.getTime()) || !Number.isFinite(range.to.getTime()) ||
@@ -296,11 +304,12 @@ export async function runSync(range?: SyncRange): Promise<SyncSummary> {
 }
 
 async function reconciliarSeVencida(summary: SyncSummary): Promise<void> {
-  const ultima = await getLastReconciledAt();
-  const intervaloMs = config.sync.reconcileIntervalMinutes * 60 * 1000;
-  if (ultima && Date.now() - new Date(ultima).getTime() < intervaloMs) return;
-
   const agora = new Date();
+  const inicioDaJanela = new Date(parseDateOnly(toDateOnly(agora)).getTime() + config.sync.reconcileHour * 60 * 60 * 1000);
+  if (agora < inicioDaJanela) return;
+  const ultima = await getLastReconciledAt();
+  if (ultima && new Date(ultima) >= inicioDaJanela) return;
+
   const from = new Date(agora.getTime() - config.sync.reconcileDays * 24 * 60 * 60 * 1000);
   logger.info({ from, to: agora }, "Reconciliacao: reprocessando os ultimos dias para pegar vendas tardias");
   const r = await runSyncUnlocked({ from, to: agora });
